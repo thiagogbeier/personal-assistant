@@ -5,10 +5,14 @@
 
 import { CopilotClient, CopilotSession, approveAll } from "@github/copilot-sdk";
 import type { SessionConfig, Tool } from "@github/copilot-sdk";
+import type { McpServerConfig } from "./config.js";
+import type { UsageTracker } from "./usage-tracker.js";
 
 export interface SessionManagerOptions {
     systemPrompt: string;
     tools: Tool<any>[];
+    mcpServers?: Record<string, McpServerConfig>;
+    usageTracker?: UsageTracker;
 }
 
 export class SessionManager {
@@ -32,6 +36,21 @@ export class SessionManager {
 
         const sessionId = `telegram-${chatId}`;
 
+        const sessionConfig = {
+            sessionId,
+            tools: this.options.tools,
+            onPermissionRequest: approveAll,
+            systemMessage: {
+                type: "append",
+                content: this.options.systemPrompt,
+            },
+        } as SessionConfig;
+
+        // Attach MCP servers if configured
+        if (this.options.mcpServers && Object.keys(this.options.mcpServers).length > 0) {
+            (sessionConfig as any).mcpServers = this.options.mcpServers;
+        }
+
         // Try to resume an existing session first, fall back to creating a new one
         let session: CopilotSession;
         try {
@@ -41,20 +60,32 @@ export class SessionManager {
             });
             console.log(`♻️  Resumed session for chat ${chatId}`);
         } catch {
-            session = await this.client.createSession({
-                sessionId,
-                tools: this.options.tools,
-                onPermissionRequest: approveAll,
-                systemMessage: {
-                    type: "append",
-                    content: this.options.systemPrompt,
-                },
-            } as SessionConfig);
+            session = await this.client.createSession(sessionConfig);
             console.log(`🆕 Created session for chat ${chatId}`);
         }
 
+        // Wire up token usage tracking
+        this.attachUsageTracking(session, chatId);
+
         this.sessions.set(chatId, session);
         return session;
+    }
+
+    /**
+     * Attach token usage event listener to a session.
+     */
+    private attachUsageTracking(session: CopilotSession, chatId: number): void {
+        if (!this.options.usageTracker) return;
+
+        const tracker = this.options.usageTracker;
+        session.on((event: any) => {
+            if (event?.type === "assistant.usage" || event?.type?.value === "assistant.usage") {
+                const data = event.data;
+                if (data?.inputTokens != null && data?.outputTokens != null) {
+                    tracker.record(chatId, data.inputTokens, data.outputTokens);
+                }
+            }
+        });
     }
 
     /**

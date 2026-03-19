@@ -5,12 +5,13 @@
 import { Bot, Context } from "grammy";
 import type { Config } from "./config.js";
 import type { SessionManager } from "./session-manager.js";
+import type { UsageTracker } from "./usage-tracker.js";
 import { sendAndCollect } from "./copilot-bridge.js";
 
 // Max Telegram message length
 const MAX_MESSAGE_LENGTH = 4096;
 
-export function createBot(config: Config, sessionManager: SessionManager): Bot {
+export function createBot(config: Config, sessionManager: SessionManager, usageTracker?: UsageTracker): Bot {
     const bot = new Bot(config.telegramBotToken);
 
     // --- Middleware: auth check ---
@@ -32,7 +33,8 @@ export function createBot(config: Config, sessionManager: SessionManager): Bot {
                 "Just send me a message and I'll help you out.\n\n" +
                 "Commands:\n" +
                 "/reset — Start a fresh conversation\n" +
-                "/status — Check connection status",
+                "/status — Check connection status\n" +
+                "/usage — View token usage stats",
         );
     });
 
@@ -43,7 +45,43 @@ export function createBot(config: Config, sessionManager: SessionManager): Bot {
     });
 
     bot.command("status", async (ctx) => {
-        await ctx.reply("✅ Bot is running and connected to Copilot CLI.");
+        const mcpNames = Object.keys(config.mcpServers);
+        const mcpLine = mcpNames.length > 0
+            ? `\n🔌 MCP servers: ${mcpNames.join(", ")}`
+            : "\n🔌 MCP servers: none configured";
+        await ctx.reply(`✅ Bot is running and connected to Copilot CLI.${mcpLine}`);
+    });
+
+    bot.command("usage", async (ctx) => {
+        if (!usageTracker) {
+            await ctx.reply("📊 Usage tracking is not enabled.");
+            return;
+        }
+
+        const chatId = ctx.chat.id;
+        const chatStats = usageTracker.getStats(chatId);
+        const global = usageTracker.getGlobalStats();
+
+        let msg = "📊 *Token Usage*\n\n";
+
+        if (chatStats) {
+            const chatTotal = chatStats.inputTokens + chatStats.outputTokens;
+            msg += `*This chat:*\n`;
+            msg += `  → Input: ${chatStats.inputTokens.toLocaleString()} tokens\n`;
+            msg += `  → Output: ${chatStats.outputTokens.toLocaleString()} tokens\n`;
+            msg += `  → Total: ${chatTotal.toLocaleString()} tokens\n`;
+            msg += `  → Requests: ${chatStats.requests}\n`;
+            msg += `  → Last: ${chatStats.lastRequestAt.toLocaleTimeString()}\n\n`;
+        } else {
+            msg += `*This chat:* No usage yet.\n\n`;
+        }
+
+        const globalTotal = global.totalInput + global.totalOutput;
+        msg += `*All chats:*\n`;
+        msg += `  → Total: ${globalTotal.toLocaleString()} tokens\n`;
+        msg += `  → Requests: ${global.totalRequests}`;
+
+        await ctx.reply(msg, { parse_mode: "Markdown" });
     });
 
     // --- Message handler ---

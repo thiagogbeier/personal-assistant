@@ -7,6 +7,7 @@
 
 import { loadConfig } from "./config.js";
 import { SessionManager } from "./session-manager.js";
+import { UsageTracker } from "./usage-tracker.js";
 import { createBot } from "./bot.js";
 import { allTools } from "./tools/index.js";
 
@@ -17,20 +18,29 @@ async function main() {
     const config = loadConfig();
     console.log(`📋 System prompt: "${config.systemPrompt.substring(0, 60)}..."`);
     console.log(`🔧 Custom tools: ${allTools.map((t) => t.name).join(", ")}`);
+    const mcpNames = Object.keys(config.mcpServers);
+    if (mcpNames.length > 0) {
+        console.log(`🔌 MCP servers: ${mcpNames.join(", ")}`);
+    }
     if (config.allowedUserIds.length > 0) {
         console.log(`🔒 Allowed users: ${config.allowedUserIds.join(", ")}`);
     } else {
         console.log(`⚠️  No user allowlist — anyone can use this bot!`);
     }
 
-    // Create session manager with tools
+    // Create usage tracker
+    const usageTracker = new UsageTracker();
+
+    // Create session manager with tools, MCP servers, and usage tracking
     const sessionManager = new SessionManager({
         systemPrompt: config.systemPrompt,
         tools: allTools,
+        mcpServers: config.mcpServers,
+        usageTracker,
     });
 
     // Create and start bot
-    const bot = createBot(config, sessionManager);
+    const bot = createBot(config, sessionManager, usageTracker);
 
     // Graceful shutdown
     const shutdown = async (signal: string) => {
