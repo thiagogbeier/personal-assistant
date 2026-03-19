@@ -28,17 +28,9 @@ export class Assistant {
         }
 
         try {
-            // sendAndWait blocks until the agent is idle and returns the final message
-            // Use a promise race to enforce a timeout if the agent takes too long
-            const timeoutPromise = new Promise<never>((_, reject) => {
-                setTimeout(() => reject(new Error("Response timeout (120s) — agent may be stuck")), 120000);
-            });
-
-            const result = await Promise.race([
-                this.session!.sendAndWait({ prompt }),
-                timeoutPromise,
-            ]);
-
+            // sendAndWait has a timeout parameter (default: 60000ms)
+            // Pass 180000ms (3 minutes) to allow longer-running operations
+            const result = await this.session!.sendAndWait({ prompt }, 180000);
             return (result as any)?.data?.content ?? "(no response)";
         } catch (err) {
             // If sendAndWait fails, try to recover by recreating the session
