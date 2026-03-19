@@ -76,7 +76,7 @@ export function createBot(token: string, assistant: Assistant): Bot {
             // Show typing indicator
             await ctx.replyWithChatAction("typing");
 
-            // Keep typing indicator alive while waiting
+            // Keep typing indicator alive while waiting (every 4 seconds)
             const typingInterval = setInterval(() => {
                 ctx.replyWithChatAction("typing").catch(() => {});
             }, 4000);
@@ -89,7 +89,18 @@ export function createBot(token: string, assistant: Assistant): Bot {
             await sendLongMessage(ctx, response);
         } catch (err) {
             console.error("Error processing message:", err);
-            await ctx.reply(`❌ Error: ${errorMessage(err)}`);
+            const msg = errorMessage(err);
+            // Handle timeout gracefully
+            if (msg.includes("timeout") || msg.includes("stuck")) {
+                await ctx.reply(
+                    "⏱️ Request took too long. The agent may be stuck.\n\n" +
+                    "Try:\n" +
+                    "• /new — Create a fresh session\n" +
+                    "• Send a simpler question"
+                );
+            } else {
+                await ctx.reply(`❌ Error: ${msg}`);
+            }
         } finally {
             busy.delete(chatId);
         }

@@ -27,9 +27,29 @@ export class Assistant {
             await this.resumeOrCreateSession();
         }
 
-        // sendAndWait blocks until the agent is idle and returns the final message
-        const result = await this.session!.sendAndWait({ prompt });
-        return (result as any)?.data?.content ?? "(no response)";
+        try {
+            // sendAndWait blocks until the agent is idle and returns the final message
+            // Use a promise race to enforce a timeout if the agent takes too long
+            const timeoutPromise = new Promise<never>((_, reject) => {
+                setTimeout(() => reject(new Error("Response timeout (120s) — agent may be stuck")), 120000);
+            });
+
+            const result = await Promise.race([
+                this.session!.sendAndWait({ prompt }),
+                timeoutPromise,
+            ]);
+
+            return (result as any)?.data?.content ?? "(no response)";
+        } catch (err) {
+            // If sendAndWait fails, try to recover by recreating the session
+            console.error("sendAndWait failed:", err);
+            try {
+                await this.resumeOrCreateSession();
+            } catch (recoveryErr) {
+                console.error("Failed to recover session:", recoveryErr);
+            }
+            throw err;
+        }
     }
 
     /** Create a fresh session (for /new command) */
